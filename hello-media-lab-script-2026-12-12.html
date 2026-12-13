@@ -1,0 +1,241 @@
+<script>
+(function(){
+var R=document.getElementById('ml');if(!R)return;
+var W='https://s3.amazonaws.com/webflow-prod-assets/69128a833c1d997b22503572/',M={"poster": "https://lh3.googleusercontent.com/d/1Xm3yXLMoOd9LB-ovT0gntS5hLQeBw1RB=w1400", "red": "https://lh3.googleusercontent.com/d/1csoKYHq72pdbA7fntGlfHuEgxApEhhhL=w1400", "by": "https://lh3.googleusercontent.com/d/13tudERRYONIIhVNYbcLVSOQje-rVlw7g=w1400", "bw": "https://lh3.googleusercontent.com/d/1iXjCTFYeDMjT05TLHlTmkZyfjkPVaXo2=w1400", "wb": "https://lh3.googleusercontent.com/d/1x7oWI1d8Sdosvy6qEIEQFJYLE4Up33tC=w1400", "pcard": "https://lh3.googleusercontent.com/d/1fpGcyLXJ8L9dQQ6xy4hmMYed2NJgnYEv=w1400", "rc": "https://lh3.googleusercontent.com/d/1D11-sqiOOy2p_E5FhOHvoYwof26CgVca=w1400", "reminder": "https://drive.google.com/uc?export=download&id=1GXhbzc4uxHWvXddXtta-a6pnUT_3RpM0", "reminderPoster": "https://lh3.googleusercontent.com/d/1GXhbzc4uxHWvXddXtta-a6pnUT_3RpM0=w600", "redVid": "https://drive.google.com/uc?export=download&id=1EJhooPHM3UxHG-waanRcpnHMCR1DeYvX", "byVid": "https://drive.google.com/uc?export=download&id=1waa67nbWiGKWiJNAbqMKAIZCrkQHTIZF", "anime": "https://drive.google.com/uc?export=download&id=17rKAX3l6j4l11ttoOE8L70ngvaUV4M_p", "animePoster": "https://lh3.googleusercontent.com/d/17rKAX3l6j4l11ttoOE8L70ngvaUV4M_p=w800"};
+var RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+var $=function(s,c){return (c||R).querySelector(s)},$$=function(s,c){return Array.prototype.slice.call((c||R).querySelectorAll(s))};
+var clamp=function(v,a,b){return Math.max(a,Math.min(b,v))};
+var vh=innerHeight,vw=innerWidth;addEventListener('resize',function(){vh=innerHeight;vw=innerWidth});
+
+/* ---- sound (off by default) ---- */
+var AC=null,sndOn=false,sb=$('.ml-sound');
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return AC}
+function tick(){if(!sndOn||!ac())return;var t=AC.currentTime,b=AC.createBuffer(1,AC.sampleRate*.012,AC.sampleRate),d=b.getChannelData(0);for(var i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);var s=AC.createBufferSource(),g=AC.createGain();g.gain.value=.05;s.buffer=b;s.connect(g).connect(AC.destination);s.start(t)}
+function pock(){if(!sndOn||!ac())return;var t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.setValueAtTime(1500,t);o.frequency.exponentialRampToValueAtTime(500,t+.06);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.09);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+.1)}
+if(sb)sb.addEventListener('click',function(){sndOn=!sndOn;sb.setAttribute('aria-pressed',sndOn);sb.textContent=sndOn?'Sound on':'Sound off';if(sndOn){ac();AC&&AC.resume();pock()}});
+
+/* ---- split-flap ---- */
+var CH=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,.'!ÁÍÃÉ";
+function buildFlap(row){var n=+row.dataset.len||row.dataset.flap.length;row.innerHTML='';for(var i=0;i<n;i++){var c=document.createElement('span');c.className='ml-flap blank';c.innerHTML='<span> </span>';row.appendChild(c)}}
+function setFlap(row,text,fast){var cells=row.children,n=cells.length;text=(text+' '.repeat(n)).slice(0,n);
+ for(var i=0;i<n;i++)(function(cell,ch,i){var sp=cell.firstChild;if(RM||fast){sp.textContent=ch;cell.classList.toggle('blank',ch===' ');return}
+  if(sp.textContent===ch)return;var steps=5+Math.floor(Math.random()*7)+i,k=0;cell.classList.remove('blank');
+  var iv=setInterval(function(){k++;cell.classList.remove('flip');void cell.offsetWidth;cell.classList.add('flip');
+   if(k>=steps){clearInterval(iv);sp.textContent=ch;cell.classList.toggle('blank',ch===' ');tick()}else{sp.textContent=CH[1+Math.floor(Math.random()*(CH.length-1))];if(k%3==0)tick()}},55)})(cells[i],text[i],i)}
+$$('[data-flap]').forEach(buildFlap);
+$$('[data-flap]:not([data-onview])').forEach(function(r){setTimeout(function(){setFlap(r,r.dataset.flap)},r.classList.contains('r2')?450:120)});
+var cyc=$('[data-cycle]');if(cyc&&!RM){var ph=cyc.dataset.cycle.split('|'),pi=0;setInterval(function(){if(document.hidden||scrollY>vh)return;pi=(pi+1)%ph.length;setFlap(cyc,ph[pi])},3800)}
+var io0=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){var r=e.target;setTimeout(function(){setFlap(r,r.dataset.flap)},r.previousElementSibling?350:0);io0.unobserve(r)}})},{threshold:.6});
+$$('[data-onview]').forEach(function(r){io0.observe(r)});
+
+/* ---- clocks ---- */
+function clocks(){$$('[data-clock]').forEach(function(b){try{b.textContent=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:b.dataset.clock}).format(new Date())}catch(e){}})}
+clocks();setInterval(clocks,20000);
+
+/* ---- hero water lines ---- */
+var cv0=$('.ml-waves'),cx=cv0&&cv0.getContext('2d'),mx=-999,my=-999,hero=$('.ml-hero');
+function sizeCv(){if(!cv0)return;var r=hero.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);cv0.width=r.width*d;cv0.height=r.height*d;cx.setTransform(d,0,0,d,0,0)}
+sizeCv();addEventListener('resize',sizeCv);
+hero.addEventListener('pointermove',function(e){var r=hero.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top});
+hero.addEventListener('pointerleave',function(){mx=my=-999});
+function waves(t){if(!cx)return;var w=cv0.clientWidth,h=cv0.clientHeight;cx.clearRect(0,0,w,h);var L=26;
+ for(var i=0;i<L;i++){var y0=h*(i+.5)/L,a=6+i*.35;cx.beginPath();for(var x=0;x<=w;x+=14){var d=Math.hypot(x-mx,y0-my),bump=Math.max(0,1-d/220)*28;
+  var y=y0+Math.sin(x*.006+t*.0007+i*.5)*a+Math.sin(x*.013-t*.0011+i)*a*.4-bump*Math.sin(d*.05-t*.006);x?cx.lineTo(x,y):cx.moveTo(x,y)}
+  cx.strokeStyle='rgba(190,230,255,'+(.06+.1*Math.sin(i*.7+t*.0005)**2)+')';cx.lineWidth=1.2;cx.stroke()}}
+
+/* ---- polaroid tilt ---- */
+var pol=$('[data-tilt]');if(pol&&!RM){hero.addEventListener('pointermove',function(e){var r=pol.getBoundingClientRect(),dx=(e.clientX-r.left-r.width/2)/r.width,dy=(e.clientY-r.top-r.height/2)/r.height;pol.style.transform='rotate(4deg) perspective(800px) rotateY('+dx*14+'deg) rotateX('+(-dy*14)+'deg)'});hero.addEventListener('pointerleave',function(){pol.style.transform=''})}
+
+/* ---- tickers ---- */
+var tracks=$$('.ml-track').map(function(t){var s=t.firstElementChild;for(var i=0;i<3;i++)t.appendChild(s.cloneNode(true));return{el:t,x:0,dir:+t.dataset.speed,span:s}});
+var lastY=scrollY,vel=0;
+
+/* ---- manifesto words ---- */
+var big=$('[data-words]'),words=[];
+if(big){var frag=document.createDocumentFragment();Array.prototype.slice.call(big.childNodes).forEach(function(n){var cls=n.nodeType===1?n.className:'',txt=n.textContent;txt.split(/(\s+)/).forEach(function(p){if(!p)return;if(/^\s+$/.test(p)){frag.appendChild(document.createTextNode(p));return}var s=document.createElement('span');s.className='w '+cls;s.textContent=p;frag.appendChild(s);words.push(s)})});big.innerHTML='';big.appendChild(frag)}
+
+/* ---- parallax shapes ---- */
+var pars=$$('[data-par]');
+
+/* ---- cases stack ---- */
+var cases=$$('.ml-case');
+
+/* ---- rally ---- */
+var SH=[
+ ['l','i-table','Every trip had a table','Whenever my family left the house, camping or somewhere new, there was always a ping pong table. Some of my best memories are long rallies.'],
+ ['r','i-paddle','So I threw a tournament','The 1st Boyle Heights Backyard Ping Pong Tournament. I designed the posters, screenprinted the shirts and made ping pong metro cards.','#ml-play','See the merch'],
+ ['l','i-fall','Water people','I love listening to the ocean and staring at it. Best of all is standing underneath a waterfall.'],
+ ['r','i-ear','Listening is the job','My favorite part of design is listening. I turn conversations with sales reps, teachers and students into design decisions.','/short-answer','Short Answer'],
+ ['l','i-chair','Memphis meets mid-century','The Bel Air chair has lived in my head for years. I love the whole Memphis movement, mixed with mid-century modern.'],
+ ['r','i-build','I build furniture too','My chairs start from conversations with the people who sit in them. Accessibility is a design opportunity, never a constraint.','/chairs','Chairs'],
+ ['l','i-car','Hot Wheels collector','They connect me to my boyhood. Car culture is a way to wear your personality.'],
+ ['r','i-hand','Objects with personality','I want to build tools people can use as an extension of themselves, the way a favorite car or paddle feels like yours.','/myt','myT'],
+ ['l','i-banana','Underrated: bananas','Bananas are the most underrated fruit. I will not be taking questions.'],
+ ['r','i-squeegee','Ink on everything','When I have the time, I screenprint: a poster or two, a run of shirts, and once a 10 ft × 4 ft giant.','/finally-a-giant','Finally, a Giant'],
+ ['l','i-spark','Just build it','Anything you want to build, you can just build, as long as you accept that it takes time.'],
+ ['r','i-paddle','Right now: a paddle','An adaptive ping pong paddle for an older player losing grip strength, with a motion sensor in a redwood grip.','/paddle-time','Take it apart']
+];
+var rally=$('.ml-rally'),shotsEl=$('.ml-shots'),ball=$('.ml-ball'),shad=$('.ml-shadow'),tbl=$('.ml-table'),court=$('.ml-court'),padL=$('.ml-pad.l'),padR=$('.ml-pad.r'),sa=$('#ml-sa'),sbb=$('#ml-sb'),shotN=$('.ml-shot-n'),rbar=$('.ml-rally-bar b');
+rally.style.setProperty('--shots',SH.length);
+var cards=SH.map(function(s,i){var d=document.createElement('article');d.className='ml-shot '+s[0];
+ d.innerHTML='<div class="tag"><svg class="ic"><use href="#'+s[1]+'"/></svg><span class="mono">'+(s[0]=='l'?'About':'Work')+' · '+String(i+1).padStart(2,'0')+'</span></div><p><strong>'+s[2]+'</strong>'+s[3]+'</p>'+(s[4]?'<a href="'+s[4]+'">'+s[5]+' →</a>':'');shotsEl.appendChild(d);return d});
+var YS=[.3,.7,.45,.25,.75,.5,.35,.65,.2,.55,.8,.4,.5];
+var curK=-1,scA=-1,scB=-1;
+function lerp(a,b,t){return a+(b-a)*t}
+function rallyFrame(){var r=rally.getBoundingClientRect();if(r.bottom<0||r.top>vh)return;
+ var N=SH.length,p=clamp(-r.top/(r.height-vh),0,1)*N,k=Math.min(Math.floor(p),N-1),t=clamp(p-k,0,1);
+ var c=court.getBoundingClientRect(),tb=tbl.getBoundingClientRect(),L=tb.left-c.left,T=tb.top-c.top,TW=tb.width,TH=tb.height,mob=vw<=900;
+ var s=k%2,x0=s?1.05:-.05,x1=s?-.05:1.05,y0=YS[k],y1=YS[k+1];
+ var gx=lerp(x0,x1,t),gy=lerp(y0,y1,t),B=.62,H=mob?90:150,h=t<B?Math.sin(Math.PI*t/B)*H:Math.sin(Math.PI*(t-B)/(1-B))*H*.4;
+ var px=L+gx*TW,py=T+gy*TH;
+ shad.style.transform='translate('+px+'px,'+py+'px) scale('+(1-h/H*.5)+')';shad.style.opacity=1-h/H*.6;
+ ball.style.transform='translate('+px+'px,'+(py-h)+'px) scale('+(1+h/H*.35)+')';
+ var ly=s?y1:y0,ry=s?y0:y1;
+ padL.style.left=(L+(mob?10:-26))+'px';padL.style.top=(T+(s?lerp(YS[k],y1,t):y0)*TH-(mob?20:30))+'px';
+ padR.style.left=(L+TW+(mob?-10:26))+'px';padR.style.top=(T+(s?y0:lerp(y0,y1,t))*TH-(mob?20:30))+'px';
+ if(k!==curK){var dirF=k>curK;curK=k;var hp=s?padR:padL;hp.classList.remove('hit');void hp.offsetWidth;hp.classList.add('hit');if(dirF)pock();
+  var lastL=-1,lastR=-1;for(var i=0;i<=k;i++){if(i%2)lastR=i;else lastL=i}
+  cards.forEach(function(cd,i){cd.classList.toggle('on',mob?i===k:(i===lastL||i===lastR))});
+  var a=Math.floor(k/2)+1,b=Math.floor((k+1)/2);if(a!==scA){scA=a;setFlap(sa,String(a).padStart(2,'0'))}if(b!==scB){scB=b;setFlap(sbb,String(b).padStart(2,'0'))}
+  shotN.textContent='Shot '+String(k+1).padStart(2,'0')+' / '+N}
+ rbar.style.width=(p/N*100)+'%'}
+
+/* ---- playground ---- */
+var IT=[
+ ['obj',W+'69702e7e8cca79d52e944302_Table%20with%20chairs.avif','Table + chairs','Furniture','A table set from the chairs series.','/chairs',300],
+ ['obj',W+'69702e11539608407d613895_Chairs06.avif','Curved-leg bench','Furniture · Wood','Laminated curved legs that cross under the seat, shot on the steps at golden hour.','/chairs',280],
+ ['obj',W+'69702e10a548cb3ee6692131_Chairs08.avif','Memphis lounge chair','Furniture · Color','A low lounge chair: zigzag frames in magenta and teal, a walnut seat and an orange sling back.','/chairs',290],
+ ['obj',W+'69702e11565e816881895c93_Chairs09.avif','Lounge chair, white','Furniture · Color','The same lounge chair with white frames edged in teal and red.','/chairs',290],
+ ['pp',M.poster,'Tournament poster','Ping Pong · 2026','The poster for the 1st Los Angeles Boyle Heights Backyard Ping Pong Tournament: a table seen from above, with the arc of the ball, set in a sci-fi display face.',0,230],
+ ['print',W+'69608ed7427aee6729cd4117_967a9bb2a61cffe537a18a5036fa367e_Hypebeast%20collection%20%282%29.avif','I, hypebeast','Screenprint','A screenprint series that pokes at hypebeast culture with graphic design principles, balancing humor with visual impact.','/i-hypebeast',220],
+ ['pp',M.red,'Red Anime','Metro card · Holographic','My favorite of the metro cards, inspired by Ping Pong the Animation and finished with a rainbow holographic film. Click to turn it in 3D, then play the real shine.',0,300,1,{t:'card',holo:'rainbow',vid:M.redVid,end:5.4}],
+ ['pp',M.anime,'Ping Pong, the Animation','Poster · Motion test','A visual test of shifting gradients on a poster I based on my favorite anime, Ping Pong the Animation.',0,250,0,{t:'vid',poster:M.animePoster,ar:'740/1178'}],
+ ['pp',M.reminder,'Wednesday ping pong','Ping Pong · Screen recording','A loop I made to remind my friends to come play ping pong on Wednesday nights.',0,230,0,{t:'vid',poster:M.reminderPoster,ar:'1/1'}],
+ ['pp',M.by,'Blue and Yellow','Metro card · Holographic','PING PONG stacked in blue and yellow, under a star-flecked holographic film.',0,280,1,{t:'card',holo:'stars',vid:M.byVid,end:4.9}],
+ ['pp',M.rc,'Red and Cyan','Metro card','PING PONG stacked in cyan on red, the loudest colorway of the set.',0,280,1,{t:'card',holo:'stars'}],
+ ['obj',W+'69702e11952ae55e9df48a04_Chairs01.avif','Chair','Furniture','Chairs designed from conversation and accessibility, each one answering a real struggle.','/chairs',210],
+ ['pp','https://lh3.googleusercontent.com/d/18-XqSZoZaNunEF_J4tcYybeGwRBo1Yzz=w1400','Jan 18 flyers','Ping Pong · Print','Four colorways of the tournament flyer. The paddle shape comes from my own hand-drawn mark.',0,260],
+ ['print',W+'69631274809a3e529cd2b489_Giant%202%20(1).avif','Finally, a Giant','Screenprint · 10×4 ft','A 10 ft × 4 ft screenprint exploring faces that are hard to recognize. Made in 2019.','/finally-a-giant',200],
+ ['link','','Adaptive Paddle','3D · In progress','',"/paddle-time",230],
+ ['print',W+'697404d87be15d75db49f0b9_6c6755203700a4ecc53703d9185e6f1c_3%20eyez.png','3 Eyez','Identity · Silkscreen','A design collective project with silk screen printing, creative direction and a cohesive visual identity.','/3-eyez',230],
+ ['pp','https://lh3.googleusercontent.com/d/1bdBwYoSOT8aFzY7w8PF7Z3aeJa4Tc7Or=w1400','The shirt run','Ping Pong · Screenprint','Tournament shirts drying in the backyard. I screenprinted every one by hand.',0,230],
+ ['obj',W+'6964537f1aa1510903931bf6_Prototype%203D%20images03.avif','CNC studies','3D · Fabrication','3D fabrication studies that take ideas from the sketchbook to physical prototypes.','/prototypes-3d',240],
+ ['print',W+'69618a2b8989a71e5c601605_Large%20Promotional.avif','Are You Afraid of the Dark?','Nickelodeon · Promo','Promotional materials for Nickelodeon: concept, creation and marketing of a cursed mystery box campaign.','/nickelodeon-are-you-afraid-of-the-dark',300],
+ ['pp','https://lh3.googleusercontent.com/d/1sq-aZojIY7Nrd01cD50ZFoqLxmkstkVn=w1400','Tapping in','Ping Pong · TAP','A holographic ping pong metro card, tapped at a real LA Metro gate.',0,210],
+ ['odd',W+'697127cfa11712566f305aef_Screen%20prints.avif','Paint studies','Odds + ends','Loose blue paint studies on paper.','/extra-extra-extra',240,1],
+ ['print',W+'6971bbd00687ce736e87c5f9_Zines10.avif','Zines','Risograph','Risograph-printed zines: book design, creative direction and print production for collaborative publications, 2020–2022.','/zines',230],
+ ['pp','https://lh3.googleusercontent.com/d/1AXYtjVMLR1B6wqjlXgM0rYJyNXFV-5WZ=w1400','Paddle stamps','Ping Pong · Print','My paddle mark, printed on cards for the tournament.',0,200],
+ ['print',W+'69703525af05e55aa1b210dc_Elevator%201%20mockup.png','Keys to Success','Conference branding','Branding for a sales conference: large-scale posters, elevator wraps and environmental graphics.','/cydcor-keys-to-success',250],
+ ['odd',W+'69712dbd2c7ff8921b954847_dimensional%20food%20pizza%20(1).avif','Dimensional pizza','Odds + ends','A dimensional food piece, shot flat and pushed to hot pink.','/extra-extra-extra',190],
+ ['pp',M.pcard,'Poster Card','Metro card · Holographic','The tournament poster shrunk onto a card: the ball arcs from the Metro M to a paddle across the dotted net.',0,280,1,{t:'card',holo:'stars'}],
+ ['pp',M.bw,'Black and White','Metro card · Holographic','The PING PONG type in white on black.',0,270,1,{t:'card',holo:'stars'}],
+ ['print',W+'69644d27ed5f53706eeb4c88_Bathroom%20Large%2001.avif','Not my (Bath)room','Drawing project · 2020','A collaborative drawing project about bathrooms, as a way of connecting during isolation.','/not-my-bathroom',240],
+ ['obj',W+'697127d1147f489f3f217f5d_Stool%203.avif','Stool, detail','Furniture','A stool top with a wood inlay.','/extra-extra-extra',180],
+ ['odd',W+'697128bcf8b7a1a103d2f693_socks.avif','Socks','Odds + ends','A pair of socks I designed.','/extra-extra-extra',190],
+ ['pp','https://lh3.googleusercontent.com/d/1RbsKxpm9vcFhQyDvBlQDvTHGQ2qq_BdA=w1400','Shirt, back','Ping Pong · Screenprint','The back print: the poster, pulled by hand onto cotton.',0,200],
+ ['obj',W+'697127cf7a1434ddb3c12810_Hand%20cast.avif','Hand cast','3D · Casting','A cast of a hand, rough edges kept.','/extra-extra-extra',190],
+ ['odd',W+'697127cf1873d97498a30376_roller%20skating%20vinyl.avif','Roller skating vinyl','Odds + ends','A vinyl graphic about roller skating: relive the memories of your prime.','/extra-extra-extra',200,1],
+ ['pp',M.wb,'White and Black','Metro card · Holographic','The same type flipped: black on white.',0,270,1,{t:'card',holo:'stars'}],
+ ['obj',W+'697127d1d7fe57d146bc9daf_Wax%20bird%201.avif','Wax sculpture','3D · Sculpture','A wax piece in progress on the shop table.','/extra-extra-extra',180],
+ ['pp','https://lh3.googleusercontent.com/d/1A2lom4xZYsMYyzlM8QM7UgONinWUFOY5=w1400','Shirt, front','Ping Pong · Screenprint','The front: a single blue paddle mark.',0,190],
+ ['odd',W+'697127cfc0c9e9c7c5c75b12_circle%20experiment%202.avif','Circle experiment','Odds + ends','A line drawing experiment that started as a circle.','/extra-extra-extra',210,1]
+];
+(function(){var F=IT.splice(0,4),n=IT.length;F.sort(function(){return Math.random()-.5});var lo=5,seg=(n-lo)/F.length;F.forEach(function(f,i){var at=Math.floor(lo+seg*i+Math.random()*seg)+i;IT.splice(Math.min(at,IT.length),0,f)})})();
+var stage=$('.ml-stage'),items=[],filt='all',mode='scatter',z=10;
+IT.forEach(function(d,i){var x=d[8]||{},el=document.createElement('div');el.className='ml-item'+(d[7]&&!x.t?' cut':'')+(d[0]=='link'?' paddlecard':'')+(x.t=='card'?' mcard':'');el.style.setProperty('--w',d[6]+'px');
+ if(x.t=='card')el.innerHTML='<figure>'+(x.vid?'<span class="ml-flag">shine video</span>':'')+'<div class="ml-mc '+x.holo+'"><img src="'+d[1]+'" alt="'+d[2]+' metro card" loading="lazy" draggable="false"><i class="holo"></i><i class="glare"></i></div><figcaption><span>'+d[2]+'</span><span>3D ↻</span></figcaption></figure>';
+ else if(x.t=='vid')el.innerHTML='<figure><video src="'+d[1]+'" poster="'+x.poster+'" muted autoplay loop playsinline preload="metadata" style="aspect-ratio:'+x.ar+'"></video><figcaption><span>'+d[2]+'</span><span>▶ loop</span></figcaption></figure>';
+ else if(d[0]=='link')el.innerHTML='<figure><svg class="ic" viewBox="0 0 48 48"><use href="#i-paddle"/></svg><b>'+d[2]+'</b><figcaption><span>Spin the 3D model →</span></figcaption></figure>';
+ else el.innerHTML='<figure><img src="'+d[1]+'" alt="'+d[2]+'" loading="lazy" draggable="false"><figcaption><span>'+d[2]+'</span><span>'+String(i+1).padStart(2,'0')+'</span></figcaption></figure>';
+ stage.appendChild(el);var it={el:el,d:d,x:0,y:0,r:0};items.push(it);
+ var vd=el.querySelector('video');if(vd){vd.addEventListener('loadeddata',relayoutSoon);vd.addEventListener('error',function(){it.dead=true;relayoutSoon()})}
+ var mc=el.querySelector('.ml-mc');if(mc){el.addEventListener('pointermove',function(e){if(dragging)return;var r=mc.getBoundingClientRect(),px=clamp((e.clientX-r.left)/r.width,0,1),py=clamp((e.clientY-r.top)/r.height,0,1);mc.style.cssText='--ry:'+((px-.5)*34)+'deg;--rx:'+((.5-py)*26)+'deg;--hx:'+(px*100)+'%;--hy:'+(py*100)+'%;--gx:'+(px*100)+'%;--gy:'+(py*100)+'%;--ho:.65'});el.addEventListener('pointerleave',function(){mc.style.cssText=''})}
+ var im=el.querySelector('img');if(im){im.addEventListener('load',relayoutSoon);im.addEventListener('error',function(){it.dead=true;relayoutSoon()})}
+ var sx,sy,ox,oy,moved=false,dragging=false;
+ el.addEventListener('pointerdown',function(e){if(vw<=900)return;dragging=true;moved=false;sx=e.clientX;sy=e.clientY;ox=it.x;oy=it.y;el.setPointerCapture(e.pointerId);el.classList.add('drag');el.style.zIndex=++z});
+ el.addEventListener('pointermove',function(e){if(!dragging)return;var dx=e.clientX-sx,dy=e.clientY-sy;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;it.x=ox+dx;it.y=oy+dy;it.r=clamp(dx*.05,-12,12);place(it)});
+ el.addEventListener('pointerup',function(){if(!dragging)return;dragging=false;el.classList.remove('drag');it.r=(Math.random()-.5)*8;place(it);if(!moved)openItem(it)});
+ el.addEventListener('click',function(){if(vw<=900)openItem(it)});
+});
+function place(it){it.el.style.transform='translate('+it.x+'px,'+it.y+'px) rotate('+it.r+'deg)'}
+var rlT;function relayoutSoon(){clearTimeout(rlT);rlT=setTimeout(layout,120)}
+function layout(){var w=stage.clientWidth,pad=vw<=900?12:24,vis=items.filter(function(it){var on=!it.dead&&(filt=='all'||it.d[0]==filt||(it.d[0]=='link'&&filt=='obj'));it.el.classList.toggle('hide',!on);return on});
+ var cols=vw<=600?2:vw<=900?3:Math.max(3,Math.floor((w-pad)/250)),cw=(w-pad*(cols+1))/cols,hs=new Array(cols).fill(pad+(vw>900?10:0));
+ var sc=mode=='scatter'&&vw>900;
+ vis.forEach(function(it,i){var c=hs.indexOf(Math.min.apply(null,hs)),iw=Math.min(it.d[6],cw)*(sc?1:1);if(!sc)iw=cw;it.el.style.width=iw+'px';
+  var h=it.el.offsetHeight||iw;it.x=pad+c*(cw+pad)+(cw-iw)/2+(sc?(Math.random()-.5)*40:0);it.y=hs[c]+(sc?(Math.random()-.2)*30:0);it.r=sc?(Math.random()-.5)*10:0;hs[c]+=h+pad+(sc?18:0);place(it)});
+ stage.style.setProperty('--h',(Math.max.apply(null,hs)+pad+20)+'px')}
+$$('.ml-tab').forEach(function(b){b.addEventListener('click',function(){filt=b.dataset.f;$$('.ml-tab').forEach(function(x){x.setAttribute('aria-selected',x===b)});layout()})});
+$$('.ml-tools button').forEach(function(b){b.addEventListener('click',function(){mode=b.dataset.act=='tidy'?'tidy':'scatter';layout();pock()})});
+var lb=$('.ml-light');
+function openItem(it){var d=it.d,x=d[8]||{};if(d[0]=='link'){location.href=d[5];return}if(x.t=='card'){openCard(it);return}var lv=lb.querySelector('video');lb.classList.toggle('isvid',x.t=='vid');if(x.t=='vid'){lv.src=d[1];lv.poster=x.poster;lv.play().catch(function(){})}else{lv.pause();lv.removeAttribute('src');lb.querySelector('img').src=d[1]}lb.querySelector('img').alt=d[2];lb.querySelector('.mono').textContent=d[3];lb.querySelector('h4').textContent=d[2];lb.querySelector('p').textContent=d[4];var a=lb.querySelector('a');if(d[5]){a.style.display='';a.href=d[5]}else{a.style.display='none'}lb.classList.add('open');lb.querySelector('.ml-x').focus()}
+function closeLb(){lb.classList.remove('open');lb.querySelector('video').pause()}
+lb.addEventListener('click',function(e){if(e.target===lb||e.target.closest('.ml-x'))closeLb()});
+addEventListener('keydown',function(e){if(e.key==='Escape'){closeLb();closeCard()}});
+layout();addEventListener('resize',relayoutSoon);
+
+
+/* ---- 3D metro card viewer ---- */
+var cv=$('.ml-cv'),cvCard=$('.ml-cv-card'),cvStage=$('.ml-cv-stage'),cvVid=$('.ml-cv-vid'),cvFront=$('.ml-cv-face.front'),shBtn=$('[data-cv=shine]'),cvOpen=false;
+var C={rx:12,ry:-40,vx:0,vy:0,tx:12,ty:-40,drag:false,cur:null};
+function openCard(it){var d=it.d,x=d[8];C.cur=x;cvFront.className='ml-cv-face front '+x.holo;cvFront.querySelector('img').src=d[1];cvFront.querySelector('img').alt=d[2]+' metro card';
+ $('.ml-cv-k').textContent=d[3];$('.ml-cv h4').textContent=d[2];$('.ml-cv-side p').textContent=d[4];
+ shBtn.style.display=x.vid?'':'none';shBtn.setAttribute('aria-pressed','false');cv.classList.remove('vid');cvVid.pause();cvVid.removeAttribute('src');
+ C.rx=-8;C.ry=-260;C.vx=C.vy=0;C.tx=12;C.ty=-40;cv.classList.add('open');cvOpen=true;pock();cv.querySelector('.ml-x').focus()}
+function closeCard(){if(!cvOpen)return;cv.classList.remove('open');cvOpen=false;cvVid.pause()}
+cv.addEventListener('click',function(e){if(e.target===cv||e.target.closest('.ml-x'))closeCard()});
+$('[data-cv=flip]').addEventListener('click',function(){var n=Math.round((C.ry+40)/180)+1;C.ty=-40+180*n;pock()});
+shBtn.addEventListener('click',function(){var on=!cv.classList.contains('vid');cv.classList.toggle('vid',on);shBtn.setAttribute('aria-pressed',on);if(on&&C.cur.vid){cvVid.src=C.cur.vid;cvVid.currentTime=0;cvVid.play().catch(function(){})}else cvVid.pause()});
+cvVid.addEventListener('timeupdate',function(){if(C.cur&&C.cur.end&&cvVid.currentTime>=C.cur.end)cvVid.currentTime=0});
+var clx,cly;
+cvStage.addEventListener('pointerdown',function(e){C.drag=true;clx=e.clientX;cly=e.clientY;C.vx=C.vy=0;cvStage.setPointerCapture(e.pointerId)});
+cvStage.addEventListener('pointermove',function(e){if(!C.drag)return;var dx=e.clientX-clx,dy=e.clientY-cly;clx=e.clientX;cly=e.clientY;C.ry+=dx*.45;C.rx=clamp(C.rx-dy*.35,-65,65);C.vy=dx*.45;C.vx=-dy*.35});
+function release(){if(!C.drag)return;C.drag=false;var n=Math.round((C.ry+C.vy*12+40)/180);C.ty=-40+180*n}
+cvStage.addEventListener('pointerup',release);cvStage.addEventListener('pointercancel',release);
+function cardFrame(t){if(!cvOpen)return;
+ if(!C.drag){C.ry+=C.vy;C.rx+=C.vx;C.vy*=.9;C.vx*=.9;if(Math.abs(C.vy)<.6){C.ry+=(C.ty-C.ry)*.07;C.rx+=(C.tx-C.rx)*.07}}
+ var sw=RM||C.drag?0:Math.sin(t*.0011)*7,sx=RM||C.drag?0:Math.cos(t*.0009)*3,a=C.ry+sw,b=C.rx+sx,k=(a+40)/180*Math.PI;
+ cvCard.style.transform='rotateX('+b+'deg) rotateY('+a+'deg)';
+ cvCard.style.setProperty('--hx',(50+(a+40)*1.6)+'%');cvCard.style.setProperty('--hy',(50+b*2)+'%');
+ cvCard.style.setProperty('--ho',(.18+.6*Math.abs(Math.sin(k*2.2))).toFixed(3));
+ cvCard.style.setProperty('--gx',(50-(a+40)*1.4)+'%');cvCard.style.setProperty('--gy',(30+b*1.6)+'%')}
+
+/* ---- reveal ---- */
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.15});
+$$('.ml-rv').forEach(function(e){io.observe(e)});
+
+/* ---- track bar + cursor ---- */
+var bar=$('.ml-track-bar'),car=$('.ml-car'),carT;
+var cur=$('.ml-cursor'),cX=-50,cY=-50,tX=-50,tY=-50;
+addEventListener('pointermove',function(e){tX=e.clientX;tY=e.clientY;var a=e.target.closest&&e.target.closest('a,button,.ml-item,.ml-cv-stage');cur.classList.toggle('big',!!(a&&R.contains(a)&&!a.closest('.ml-cv-stage')))});
+
+/* ---- main loop ---- */
+function onScroll(){var y=scrollY;vel=y-lastY;lastY=y;
+ var rr=R.getBoundingClientRect(),prog=clamp(-rr.top/(rr.height-vh),0,1);bar.classList.toggle('show',-rr.top>vh*.6&&rr.bottom>vh);car.style.transform='translateX('+(prog*(vw-64))+'px)';
+ car.classList.add('go');clearTimeout(carT);carT=setTimeout(function(){car.classList.remove('go')},160)}
+addEventListener('scroll',onScroll,{passive:true});
+function loop(t){
+ if(hero.getBoundingClientRect().bottom>0)waves(RM?0:t);
+ tracks.forEach(function(k){var sw=k.span.offsetWidth+40;k.x-=(k.dir*(1.1+Math.min(Math.abs(vel),60)*.12));if(k.x<-sw)k.x+=sw;if(k.x>0)k.x-=sw;k.el.style.transform='translateX('+k.x+'px)'});vel*=.9;
+ if(big){var b=big.getBoundingClientRect(),pr=clamp((vh*.85-b.top)/(b.height+vh*.35),0,1),n=Math.round(pr*words.length);words.forEach(function(w,i){w.classList.toggle('on',i<n)})}
+ pars.forEach(function(e){var s=e.parentElement.getBoundingClientRect();e.style.transform='translateY('+(s.top+s.height/2-vh/2)*(+e.dataset.par)+'px)'});
+ cases.forEach(function(c,i){var nx=cases[i+1];if(!nx)return;var a=c.getBoundingClientRect(),b=nx.getBoundingClientRect(),q=clamp(1-(b.top-a.top)/a.height,0,1);c.style.transform='scale('+(1-q*.06)+')';c.style.filter='brightness('+(1-q*.35)+')'});
+ rallyFrame();cardFrame(t);
+ cX+=(tX-cX)*.25;cY+=(tY-cY)*.25;cur.style.transform='translate('+cX+'px,'+cY+'px)';
+ requestAnimationFrame(loop)}
+requestAnimationFrame(loop);onScroll();
+/* ---- site nav shrink + footer marquee (replaces the myT page interactions) ---- */
+var navCss=document.createElement('style');navCss.textContent='.navigation-wrapper-main .navigation-content{transition:padding .35s cubic-bezier(.2,.8,.2,1),background-color .35s}.navigation-wrapper-main .navigation-content .part-2,.navigation-wrapper-main .navigation-content .part-3{transition:transform .35s cubic-bezier(.2,.8,.2,1)}.navigation-wrapper-main .navigation-content .part-2{transform-origin:0 50%}.navigation-wrapper-main .navigation-content .part-3{transform-origin:100% 50%}.navigation-wrapper-main.ml-nav-small .navigation-content{padding-top:10px;padding-bottom:10px}.navigation-wrapper-main.ml-nav-small .navigation-content .part-2,.navigation-wrapper-main.ml-nav-small .navigation-content .part-3{transform:scale(.86)}.carousel-fix-slide .horizontal-scroll-1{will-change:transform;flex-wrap:nowrap}.carousel-fix-slide .horizontal-scroll-1>.content{flex:none}';document.head.appendChild(navCss);
+var navW=document.querySelector('.navigation-wrapper-main');
+function navCheck(){if(navW)navW.classList.toggle('ml-nav-small',scrollY>60)}
+addEventListener('scroll',navCheck,{passive:true});navCheck();
+var mqTracks=[].slice.call(document.querySelectorAll('.carousel-fix-slide .horizontal-scroll-1')),mqX=0,mqV=0,mqLastY=scrollY,mqLastT=0;
+function mqFrame(t){var dt=Math.min(64,t-(mqLastT||t));mqLastT=t;
+ var dy=scrollY-mqLastY;mqLastY=scrollY;mqV+=(Math.abs(dy)*.35-mqV)*.08;
+ if(mqTracks.length){var f=mqTracks[0].firstElementChild,L=f?f.offsetWidth+5:0;
+  if(L>0){mqX=(mqX+(RM?0:(0.045*dt+mqV)))%L;mqTracks.forEach(function(tr,i){tr.style.transform='translate3d('+(i%2?mqX-L:-mqX)+'px,0,0)'})}}
+ requestAnimationFrame(mqFrame)}
+requestAnimationFrame(mqFrame);
+})();
+
+</script>

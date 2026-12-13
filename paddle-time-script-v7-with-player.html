@@ -1,0 +1,611 @@
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* =====================================================================
+   WOOD: change these to recolor. base = overall color, dark/light = grain lines.
+   To use a photo instead, set image to the URL of a seamless wood texture
+   (e.g. one uploaded to your Webflow Assets) and it replaces the generated grain.
+   ===================================================================== */
+const WOOD = {
+  grip:  { base:'#6a2c19', dark:'#2e0e05', light:'#93482b', image:null },
+  blade: { base:'#d9c09a', dark:'#a3825a', light:'#f0dfbf', image:null },
+  inner: { base:'#7a5236', dark:'#432614', light:'#9c6d48', image:null },  // plies 2 and 4
+};
+
+/* CALLOUTS: edit text here. Keys are scroll steps (0 = summary). c = 'red' | 'blue' */
+const CALLOUTS = {
+  1: [ { a:'fhTop',   c:'red',  t:'Inverted rubber', b:'Red forehand · black backhand' },
+       { a:'palm',    c:'blue', t:'Pistol-angle grip', b:'Built up like an adaptive spoon' } ],
+  2: [ { a:'fhTop',   c:'red',  t:'Topsheet', b:'Grips the ball for spin' },
+       { a:'fhSponge',c:'blue', t:'Sponge',   b:'Stores energy on impact' } ],
+  3: [ { a:'ply',     c:'red',  t:'Five wood plies', b:'Alternating grain' },
+       { a:'band',    c:'blue', t:'Plain neck band', b:'The grip rises straight out of it' } ],
+  4: [ { a:'grooves', c:'red',  t:'Finger grooves', b:'Five seats, like an adaptive spoon' },
+       { a:'palm',    c:'red',  t:'Palm swell', b:'Fills the hand, less squeeze' },
+       { a:'curve',   c:'blue', t:'Curved spine', b:'Arc taken from a saber hilt' },
+       { a:'ghost',   c:'blue', t:'Standard handle', b:'For comparison' } ],
+  5: [ { a:'neck',    c:'blue', t:'Beveled neck', b:'Tapers flush into the blade' },
+       { a:'brass',   c:'red',  t:'Brass band', b:'Runs down the side of the grip' },
+       { a:'wood',    c:'red',  t:'Redwood', b:'About 40% lighter than hard maple' },
+       { a:'cap',     c:'blue', t:'Twist-on end cap', b:'Threads on · no pop-off' } ],
+  6: [ { a:'window',  c:'blue', t:'Screen window', b:'Display shows through the grip' },
+       { a:'board',   c:'red',  t:'Arduino Nano 33 BLE Sense Rev2', b:'USB faces the end cap' },
+       { a:'battery', c:'blue', t:'400 mAh LiPo', b:'Boosted to 5 V for the board' } ],
+  7: [ { a:'nina',    c:'blue', t:'u-blox NINA-B306', b:'Bluetooth LE radio' },
+       { a:'imu',     c:'red',  t:'BMI270 IMU', b:'Accelerometer + gyroscope' },
+       { a:'mag',     c:'blue', t:'BMM150', b:'3-axis magnetometer' },
+       { a:'oled',    c:'red',  t:'128 × 32 OLED', b:'Status in the window' } ],
+};
+
+/* CAMERA per step: target, distance, azimuth°, elevation°, screen shift */
+const CAM = [
+  { tg:'paddle', d:74, az: 22, el: 8,  sx:.17 },
+  { tg:'paddle', d:70, az: 32, el:10,  sx:.06 },
+  { tg:'paddle', d:82, az: 58, el:12,  sx:.03 },
+  { tg:'paddle', d:72, az: 24, el: 6,  sx:.06 },
+  { tg:'grip',   d:34, az: 16, el: 6,  sx:.10 },
+  { tg:'grip',   d:33, az: 52, el:12,  sx:.07 },
+  { tg:'grip',   d:38, az: 58, el:12,  sx:.04 },
+  { tg:'elec',   d:33, az: 10, el: 6,  sx:.04 },
+  { tg:'man',    d:470, az: 30, el: 6, sx:.14 },
+];
+/* LIGHT per step: key-light angle around the subject (deg), height */
+const LIGHT = [ { a: 40, h:28 }, { a: 70, h:24 }, { a: 95, h:20 }, { a: 20, h:30 }, { a: 60, h:18 }, { a: 85, h:26 }, { a:110, h:22 }, { a: 35, h:24 }, { a: 50, h:160 } ];
+
+const root = document.getElementById('paddle-story');
+const $ = s => root.querySelector(s);
+const canvas = $('.ps-canvas'), svg = $('.ps-lines'), labelsEl = $('.ps-labels');
+const steps = [...root.querySelectorAll('.ps-step')];
+const N = steps.length;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const resolveColor = (css, fb) => { const s = document.createElement('span'); s.style.color = css; root.appendChild(s);
+  const c = getComputedStyle(s).color; s.remove(); return c || fb; };
+const COLORS = { red:'#e3121b', blue:'#2a1bff', tag: resolveColor('var(--tag-blue, #000018)', '#000018') };
+
+const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
+const ss = (a,b,x) => { const t = clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+const lerp = (a,b,t) => a+(b-a)*t;
+const V2 = (x,y) => new THREE.Vector2(x,y), V3 = (x,y,z) => new THREE.Vector3(x,y,z);
+const DEG = Math.PI/180;
+
+/* ---------- renderer + dynamic lighting ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const ENV = .5;   // environment reflections; lower = moodier
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 2000);
+
+const lightTarget = new THREE.Object3D(); scene.add(lightTarget);
+const key = new THREE.SpotLight(0xfff1e0, 4.0, 0, 34*DEG, .75, 0);
+key.castShadow = true; key.shadow.mapSize.set(2048,2048); key.shadow.bias = -.0004; key.shadow.normalBias = .03;
+key.shadow.camera.near = 5; key.shadow.camera.far = 900; key.target = lightTarget; scene.add(key);
+const rim = new THREE.DirectionalLight(0x5a66ff, 1.6); rim.target = lightTarget; scene.add(rim);   // cool tag-blue edge
+const kick = new THREE.PointLight(0xffb27a, 0, 0, 0); scene.add(kick);                          // warm kicker that drifts
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9a9aa8, .35));
+
+/* ---------- textures ---------- */
+function rng(seed){ let s = seed; return () => (s = (s*16807) % 2147483647) / 2147483647; }
+function woodTex(o, seed, lines){
+  if (o.image){ const t = new THREE.TextureLoader().setCrossOrigin('anonymous').load(o.image); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return t; }
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = o.base; g.fillRect(0,0,512,512);
+  const r = rng(seed);
+  for (let i=0;i<lines;i++){
+    const x0 = r()*512, w = .6 + r()*2.8, amp = 2 + r()*9, k = 1 + Math.floor(r()*3), ph = r()*6.283;
+    g.strokeStyle = r() < .62 ? o.dark : o.light; g.globalAlpha = .1 + r()*.35; g.lineWidth = w;
+    for (const off of [-512,0,512]) { g.beginPath();
+      for (let y=0;y<=512;y+=8){ const x = x0 + off + amp*Math.sin(6.283*k*y/512 + ph); y ? g.lineTo(x,y) : g.moveTo(x,y); }
+      g.stroke(); }
+  }
+  g.globalAlpha = .06;
+  for (let i=0;i<2500;i++){ g.fillStyle = r()<.5?o.dark:o.light; g.fillRect(r()*512, r()*512, 1, 3+r()*10); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function canvasTex(w,h,draw,srgb=true){ const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h);
+  const t=new THREE.CanvasTexture(c); if (srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; t.wrapS=t.wrapT=THREE.RepeatWrapping; return t; }
+const rep = (t,rx,ry=rx) => { const n = t.clone(); n.repeat.set(rx,ry); n.needsUpdate = true; return n; };
+const knurl = canvasTex(256,256,(g,w,h)=>{ g.fillStyle='#fff'; g.fillRect(0,0,w,h); g.strokeStyle='#000'; g.lineWidth=5;
+  for (let i=-w;i<2*w;i+=21){ g.beginPath(); g.moveTo(i,0); g.lineTo(i+h,h); g.stroke(); g.beginPath(); g.moveTo(i,h); g.lineTo(i+h,0); g.stroke(); } }, false);
+knurl.repeat.set(5,1.2);
+const sponTex = canvasTex(256,256,(g,w,h)=>{ g.fillStyle='#fff'; g.fillRect(0,0,w,h); const r=rng(4);
+  for (let i=0;i<2600;i++){ g.globalAlpha=.15+r()*.4; g.fillStyle='#555'; g.beginPath(); g.arc(r()*w,r()*h,1+r()*2.5,0,6.283); g.fill(); } }, false);
+sponTex.repeat.set(.4,.4);
+
+const T = { grip: woodTex(WOOD.grip, 7, 130), blade: woodTex(WOOD.blade, 3, 80), inner: woodTex(WOOD.inner, 5, 70) };
+const woodMat = (map, extra={}) => new THREE.MeshPhysicalMaterial({ map, roughness:.58, clearcoat:.35, clearcoatRoughness:.45, side:THREE.DoubleSide, ...extra });
+const metal = (color, rough=.32, extra={}) => new THREE.MeshStandardMaterial({ color, metalness:1, roughness:rough, ...extra });
+const M = {
+  blade: woodMat(rep(T.blade,.07)), inner: woodMat(rep(T.inner,.07)), core: woodMat(rep(T.blade,.07), { color:0xfff4e0 }),
+  grip: woodMat(rep(T.grip,.11)), cavity: woodMat(rep(T.grip,.11), { color:0x8a6a5e, clearcoat:0, roughness:.9 }),
+  ebony: new THREE.MeshPhysicalMaterial({ color:0x2a1810, roughness:.42, clearcoat:.7, clearcoatRoughness:.25 }),
+  red:   new THREE.MeshPhysicalMaterial({ color:0xb3141f, roughness:.46, clearcoat:.4, clearcoatRoughness:.35, side:THREE.DoubleSide }),
+  black: new THREE.MeshPhysicalMaterial({ color:0x18181b, roughness:.5,  clearcoat:.4, clearcoatRoughness:.35, side:THREE.DoubleSide }),
+  sponge: new THREE.MeshStandardMaterial({ color:0xf0b94f, roughness:.95, bumpMap:sponTex, bumpScale:.6, side:THREE.DoubleSide }),
+  gun:   metal(0x6a707c, .3), gunKnurl: metal(0x5a606b, .42, { bumpMap:knurl, bumpScale:2.2, roughnessMap:knurl }),
+  brass: metal(0xd2a24c, .22), thread: metal(0xb9894a, .3),
+  pcb:   new THREE.MeshStandardMaterial({ color:0x1d5468, roughness:.42, metalness:.1 }),
+  gold:  metal(0xd8a441, .28), silver: metal(0xc9ccd1, .26),
+  chip:  new THREE.MeshStandardMaterial({ color:0x151515, roughness:.4 }),
+  white: new THREE.MeshStandardMaterial({ color:0xeeeeee, roughness:.5 }),
+  green: new THREE.MeshStandardMaterial({ color:0x3f8f6a, roughness:.5 }),
+  oledPcb: new THREE.MeshStandardMaterial({ color:0x1b3f8f, roughness:.45 }),
+  purple: new THREE.MeshStandardMaterial({ color:0x4b2a7a, roughness:.45 }),
+  dark:  new THREE.MeshStandardMaterial({ color:0x0c0c0c, roughness:.7 }),
+};
+M.imu = new THREE.MeshStandardMaterial({ color:0x151515, roughness:.35, emissive:new THREE.Color(COLORS.red), emissiveIntensity:0 });
+M.screen = new THREE.MeshStandardMaterial({ color:0x000000, roughness:.15,
+  emissiveMap: canvasTex(512,128,(g,w,h)=>{ g.fillStyle='#000'; g.fillRect(0,0,w,h); g.fillStyle='#8cc4ff';
+    g.font='600 44px Inter, sans-serif'; g.textBaseline='middle'; g.textAlign='center'; g.fillText('READY · SWING', w/2, h/2+4);
+    for (let i=0;i<4;i++){ g.beginPath(); g.arc(70+i*124, 16, 6, 0, 6.283); g.fill(); } }),
+  emissive:0xffffff, emissiveIntensity:1.3 });
+M.screen.emissiveMap.wrapS = M.screen.emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+M.screen.emissiveMap.center.set(.5,.5); M.screen.emissiveMap.rotation = Math.PI/2;
+M.battery = new THREE.MeshStandardMaterial({ roughness:.35, metalness:.55,
+  map: canvasTex(256,384,(g,w,h)=>{ g.fillStyle='#aeb7c2'; g.fillRect(0,0,w,h); g.fillStyle='#24313f'; g.fillRect(0,h*.28,w,h*.44);
+    g.fillStyle='#e9eef3'; g.font='600 34px Inter, sans-serif'; g.textAlign='center';
+    g.fillText('3.7V', w/2, h*.43); g.fillText('400mAh', w/2, h*.53); g.font='500 24px Inter, sans-serif'; g.fillText('LiPo', w/2, h*.63); }) });
+M.battery.map.wrapS = M.battery.map.wrapT = THREE.ClampToEdgeWrapping;
+Object.values(M).forEach(m => { if (m.isMaterial) m.envMapIntensity = m.metalness > .9 ? 1 : ENV; });
+
+/* ---------- scene graph ---------- */
+const paddle = new THREE.Group(); scene.add(paddle);
+const blade = new THREE.Group(); paddle.add(blade);
+const markers = {};
+const marker = (name, parent, x,y,z) => { const o = new THREE.Object3D(); o.position.set(x,y,z); parent.add(o); markers[name] = o; return o; };
+const ext = (shape, depth, extra={}) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false, curveSegments:20, ...extra });
+const mesh = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
+function roundRect(p, x0,y0,x1,y1,r){ p.moveTo(x0+r,y0); p.lineTo(x1-r,y0); p.quadraticCurveTo(x1,y0,x1,y0+r); p.lineTo(x1,y1-r);
+  p.quadraticCurveTo(x1,y1,x1-r,y1); p.lineTo(x0+r,y1); p.quadraticCurveTo(x0,y1,x0,y1-r); p.lineTo(x0,y0+r); p.quadraticCurveTo(x0,y0,x0+r,y0); return p; }
+
+/* grip: pistol angle + curved spine + finger grooves (local cm, top at y=0, centerline c(y) bends toward the bottom) */
+const GRIP_LEN = 10.2, GRIP_ANG = -14*DEG, GRIP_O = V2(0.9, 2.65), BEND = -1.0, GRIP_TOP = -1.0;
+const GROOVES = [-2.5, -3.95, -5.4, -6.85, -8.3];                     // five finger seats, adaptive-spoon style
+const cAt  = y => BEND * Math.pow(clamp(-y/GRIP_LEN,0,1), 2);
+const dcdy = y => -2 * BEND * clamp(-y/GRIP_LEN,0,1) / GRIP_LEN;
+const tanAng = y => Math.atan2(-dcdy(y), 1);
+function halfW(y, side){
+  const u = clamp(-y/GRIP_LEN, 0, 1);
+  if (side < 0){
+    const g = GROOVES.reduce((s,yc) => s + Math.exp(-Math.pow((y-yc)/.42, 2)), 0);
+    return 1.74 + .1*u - .27*g + .3*Math.pow(Math.max(0,(u-.86)/.14),2);
+  }
+  return 1.66 + .36*Math.sin(Math.PI*clamp((u-.12)/.78,0,1)) + .16*Math.pow(Math.max(0,(u-.86)/.14),2);
+}
+const gripX = (y, side) => cAt(y) + side*halfW(y, side);
+const gripPts = (side, a=0, b=-GRIP_LEN, n=120) => { const o=[]; for (let i=0;i<=n;i++){ const y=lerp(a,b,i/n); o.push(V2(gripX(y,side),y)); } return o; };
+const toWorld2 = p => V2(GRIP_O.x + p.x*Math.cos(GRIP_ANG) - p.y*Math.sin(GRIP_ANG), GRIP_O.y + p.x*Math.sin(GRIP_ANG) + p.y*Math.cos(GRIP_ANG));
+function gripShape(){ const s = new THREE.Shape(); const R = gripPts(1, GRIP_TOP), L = gripPts(-1, GRIP_TOP).reverse();
+  s.moveTo(R[0].x,R[0].y); R.forEach(p=>s.lineTo(p.x,p.y)); L.forEach(p=>s.lineTo(p.x,p.y)); s.closePath(); return s; }
+function slot(path, y0, y1, w, k=8, n=48){        // rounded slot that follows the curved centerline
+  const mid = (y0+y1)/2, half = (y0-y1)/2, R = [], L = [];
+  for (let i=0;i<=n;i++){ const y = lerp(y0,y1,i/n), e = Math.pow(Math.max(0, 1 - Math.pow(Math.abs((y-mid)/half), k)), .5);
+    R.push(V2(cAt(y) + w*e, y)); L.push(V2(cAt(y) - w*e, y)); }
+  path.moveTo(R[0].x, R[0].y); R.forEach(p=>path.lineTo(p.x,p.y)); L.reverse().forEach(p=>path.lineTo(p.x,p.y)); path.closePath(); return path;
+}
+// groove relief that carries each finger seat across both faces of the grip
+const grooveBump = canvasTex(256, 512, (g,w,h) => { g.fillStyle = '#fff'; g.fillRect(0,0,w,h);
+  GROOVES.forEach(yc => { const r = (-yc/GRIP_LEN)*h;
+    const grad = g.createLinearGradient(0,0,w,0); grad.addColorStop(0,'rgba(0,0,0,.9)'); grad.addColorStop(.55,'rgba(0,0,0,.45)'); grad.addColorStop(.85,'rgba(0,0,0,0)');
+    for (let k=-14;k<=14;k++){ g.globalAlpha = Math.exp(-(k*k)/60); g.fillStyle = grad; g.fillRect(0, r+k, w, 1); } }); }, false);
+grooveBump.wrapS = grooveBump.wrapT = THREE.ClampToEdgeWrapping; grooveBump.repeat.set(1/4.4, 1/GRIP_LEN); grooveBump.offset.set(.5, 1);
+M.grip.bumpMap = grooveBump; M.grip.bumpScale = 3.5; M.grip.needsUpdate = true;
+
+/* blade (as v2): squared-off head (superellipse) + band + open frame that meets the grip */
+const SE = { cy:11.3, a:7.5, b:8.0, n:3, cut:4.4 };
+const seX = y => SE.a * Math.pow(Math.max(0, 1 - Math.pow(Math.abs((y-SE.cy)/SE.b), SE.n)), 1/SE.n);
+const HEAD = (() => { const pts = [], top = SE.cy + SE.b;
+  for (let i=0;i<=60;i++){ const y = lerp(SE.cut, top, Math.pow(i/60,.7)); pts.push(V2(seX(y), y)); }
+  for (let i=59;i>=0;i--){ const y = lerp(SE.cut, top, Math.pow(i/60,.7)); pts.push(V2(-seX(y), y)); }
+  return pts; })();
+function bladeShape(){   // head + a plain band; the grip's beveled neck rises into it
+  const s = new THREE.Shape(); s.moveTo(HEAD[0].x, HEAD[0].y); HEAD.forEach(p => s.lineTo(p.x,p.y));
+  s.lineTo(-5.42, 3.0); s.quadraticCurveTo(-5.4, 2.45, -4.85, 2.45);
+  s.lineTo(4.85, 2.45); s.quadraticCurveTo(5.4, 2.45, 5.4, 3.0); s.closePath(); return s;
+}
+function rubberShape(){ const s = new THREE.Shape(); s.moveTo(HEAD[0].x, HEAD[0].y); HEAD.forEach(p=>s.lineTo(p.x,p.y)); s.closePath(); return s; }
+
+const plyT = [.05,.07,.34,.07,.05], plyM = [M.blade, M.inner, M.core, M.inner, M.blade];
+const plies = []; { let z = -.29; const bs = bladeShape();
+  plyT.forEach((t,i) => { const m = mesh(ext(bs,t), plyM[i], blade); m.position.z = z; m.userData.z0 = z; z += t; plies.push(m); }); }
+marker('ply', plies[4], seX(SE.cy)-.02, SE.cy, .025);
+marker('band', plies[4], -3.9, 2.9, .05);
+
+const rs = rubberShape();
+function rubberSide(front){
+  const sgn = front ? 1 : -1, topY = SE.cy + SE.b;
+  const sponge = mesh(ext(rs,.2), M.sponge, blade); sponge.position.z = front ? .29 : -.49; sponge.userData.z0 = sponge.position.z;
+  const pivot = new THREE.Group(); pivot.position.set(0, topY, front ? .49 : -.57); pivot.userData.z0 = pivot.position.z; blade.add(pivot);
+  const top = mesh(ext(rs,.08), front ? M.red : M.black, pivot); top.position.set(0,-topY,0);
+  return { sponge, pivot, top, sgn };
+}
+const FH = rubberSide(true), BH = rubberSide(false);
+marker('fhTop', FH.top, 3.4, 14.2, .08);
+marker('fhSponge', FH.sponge, 4.0, 6.2, .2);
+
+/* grip assembly */
+const grip = new THREE.Group(); grip.position.set(GRIP_O.x, GRIP_O.y, 0); grip.rotation.z = GRIP_ANG; paddle.add(grip);
+marker('paddle', paddle, 0, 4.5, 0); marker('grip', grip, cAt(-5), -5.2, 0);
+const WALL = .95, BEV = .45, CAV = [-1.4, -9.5, 1.1], WIN = [-2.0, -5.0, .5];
+function makeHalf(front){
+  const g = new THREE.Group(); if (!front) g.scale.z = -1; grip.add(g);
+  const wall = gripShape(); wall.holes.push(slot(new THREE.Path(), ...CAV));
+  mesh(ext(wall, WALL), M.grip, g);
+  const skinS = gripShape(); if (front){ const cx = cAt((WIN[0]+WIN[1])/2); skinS.holes.push(roundRect(new THREE.Path(), cx-WIN[2], WIN[1], cx+WIN[2], WIN[0], .3)); }
+  const sk = mesh(ext(skinS, .01, { bevelEnabled:true, bevelThickness:BEV, bevelSize:BEV, bevelOffset:-BEV, bevelSegments:7 }), M.grip, g);
+  sk.position.z = WALL;
+  const l = mesh(new THREE.ShapeGeometry(slot(new THREE.Shape(), ...CAV), 8), M.cavity, g); l.position.z = WALL - .002;
+  return g;
+}
+const halfF = makeHalf(true), halfB = makeHalf(false);
+// brass band: runs down the side (palm) edge of the grip, bottom to top
+const BRASS = metal(0xe8b85a, .38, { emissive:0x3a2604, envMapIntensity:1.4 });
+{ const pts = []; for (let i=0;i<=90;i++){ const y = lerp(GRIP_TOP, -GRIP_LEN + .08, i/90); pts.push(V3(gripX(y,1) + .035, y, 0)); }
+  const sh = new THREE.Shape(); sh.moveTo(-.22,-.05); sh.lineTo(.22,-.05); sh.lineTo(.22,.05); sh.lineTo(-.22,.05); sh.closePath();
+  mesh(new THREE.ExtrudeGeometry(sh, { steps:180, bevelEnabled:false, extrudePath:new THREE.CatmullRomCurve3(pts) }), BRASS, halfF); }
+marker('grooves', halfF, gripX(-5.4,-1) + .3, -5.4, 1.1);
+marker('palm', halfF, gripX(-5.6,1) - .25, -5.6, 1.15);
+marker('curve', halfF, gripX(-8.9,-1) + .1, -8.9, .9);
+marker('brass', grip, gripX(-6.4,1)+.1, -6.4, .15);
+marker('wood', halfF, cAt(-7.6)+.1, -7.6, 1.4);
+marker('window', halfF, cAt(-3.2)+.2, -3.2, 1.36);
+
+/* beveled neck: the grip tapers in width and thickness until it is flush with the plywood */
+const collar = new THREE.Group(); grip.add(collar);
+{ const y0 = GRIP_TOP - .9, y1 = 1.55, rows = 32, segs = 64, pos = [], uv = [], idx = [];
+  for (let i=0;i<=rows;i++){
+    const v = i/rows, y = lerp(y0, y1, v), e = ss(GRIP_TOP - .05, y1, y), inf = lerp(1.012, 1, e);
+    const wR = lerp((halfW(y0, 1) + .02)*inf, 2.25, e), wL = lerp((halfW(y0, -1) + .02)*inf, 2.25, e);
+    const ht = lerp(1.43*inf, .27, Math.pow(e, .75)), cx = cAt(Math.min(y, 0)), n = lerp(9, 6, e);
+    for (let j=0;j<=segs;j++){ const a = j/segs*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
+      const sx = Math.sign(ca)*Math.pow(Math.abs(ca), 2/n), sz = Math.sign(sa)*Math.pow(Math.abs(sa), 2/n);
+      const px = cx + sx*(ca > 0 ? wR : wL); pos.push(px, y, sz*ht); uv.push(px + sz*ht*.6, y); } }
+  for (let i=0;i<rows;i++) for (let j=0;j<segs;j++){ const a = i*(segs+1)+j, b = a+segs+1; idx.push(a,b,a+1, b,b+1,a+1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  mesh(geo, M.grip, collar); }
+marker('neck', collar, cAt(0) + 1.75, .35, .62);
+
+/* threaded neck + twist-on cap, aligned to the curved spine at the bottom */
+const BOT = V2(cAt(-GRIP_LEN), -GRIP_LEN), BOT_ANG = tanAng(-GRIP_LEN);
+const neck = new THREE.Group(); neck.position.set(BOT.x, BOT.y, 0); neck.rotation.z = BOT_ANG; halfB.add(neck);
+{ const n = mesh(new THREE.CylinderGeometry(1.08,1.08,1.0,48), M.thread, neck); n.position.y = -.5;
+  const pts=[]; for (let i=0;i<=360;i++){ const a=i/360*Math.PI*2*5; pts.push(V3(Math.cos(a)*1.1, -.08 - i/360*.84, Math.sin(a)*1.1)); }
+  mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, .045, 6), M.thread, neck); }
+const capPivot = new THREE.Group(); capPivot.position.set(BOT.x, BOT.y, 0); capPivot.rotation.z = BOT_ANG; grip.add(capPivot);
+const cap = new THREE.Group(); capPivot.add(cap);
+{ const k = mesh(new THREE.CylinderGeometry(1.48,1.48,1.15,64,1,true), M.gunKnurl, cap); k.position.y = -.68;
+  const top = mesh(new THREE.CylinderGeometry(1.52,1.52,.14,64), M.gun, cap); top.position.y = -.07;
+  const ch = mesh(new THREE.CylinderGeometry(1.48,1.18,.3,64), M.gun, cap); ch.position.y = -1.4;
+  const bot = mesh(new THREE.CircleGeometry(1.18,64), M.gun, cap); bot.rotation.x = Math.PI/2; bot.position.y = -1.55;
+  const usb = mesh(new THREE.BoxGeometry(.9,.04,.34), M.dark, cap); usb.position.y = -1.56;
+  const ring = mesh(new THREE.TorusGeometry(1.5,.035,8,64), M.brass, cap); ring.rotation.x = Math.PI/2; ring.position.y = -.16; }
+marker('cap', cap, 1.35, -.7, .7);
+
+/* standard-handle ghost */
+const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2.6, 10, 2.2)),
+  new THREE.LineBasicMaterial({ color: new THREE.Color(COLORS.blue), transparent:true, opacity:0 }));
+ghost.position.set(-5.6, -5.0, 0); grip.add(ghost);
+marker('ghost', ghost, -1.3, 2.4, 1.1);
+
+/* electronics (parented to the paddle so they can straighten up when exploded) */
+const box = (w,h,d,mat,x=0,y=0,z=0,parent) => { const m = mesh(new THREE.BoxGeometry(w,h,d), mat, parent); m.position.set(x,y,z); return m; };
+const elec = new THREE.Group(); paddle.add(elec);
+const board = new THREE.Group(); elec.add(board);
+{ const z0 = .08;
+  box(1.8,4.5,.16,M.pcb,0,0,0,board);
+  box(1.05,1.45,.22,M.silver,.22,1.15,z0+.11,board);
+  box(1.05,.32,.1,M.green,.22,2.05,z0+.05,board);
+  box(.75,.55,.28,M.silver,0,-2.0,z0+.14,board);
+  const imu = box(.26,.3,.09,M.imu,-.38,.12,z0+.045,board);
+  const mag = box(.16,.16,.07,M.chip,-.4,-.32,z0+.035,board);
+  box(.39,.24,.14,M.chip,.38,.3,z0+.07,board); box(.22,.22,.09,M.silver,.4,-.18,z0+.045,board);
+  box(.3,.3,.14,M.white,0,-1.1,z0+.07,board); box(.5,.5,.1,M.chip,-.1,-.62,z0+.05,board);
+  [[.5,-1.5],[-.5,-1.45],[.55,-.75],[-.55,.55],[.05,.55]].forEach(([x,y])=>box(.18,.12,.07,M.chip,x,y,z0+.035,board));
+  for (let i=0;i<15;i++){ const y=-1.778+i*.254; box(.14,.13,.18,M.gold,.83,y,0,board); box(.14,.13,.18,M.gold,-.83,y,0,board); }
+  marker('board', board, -.55, -1.6, .1); marker('imu', imu, 0,0,.05); marker('mag', mag, 0,0,.04); marker('nina', board, .6, 1.5, .3);
+  const ax = new THREE.Group(); ax.position.copy(imu.position); board.add(ax);
+  [[V3(1,0,0),COLORS.red],[V3(0,1,0),COLORS.blue],[V3(0,0,1),'#000018']].forEach(([d,c])=>ax.add(new THREE.ArrowHelper(d, V3(0,0,0), 1.1, new THREE.Color(c).getHex(), .22, .12)));
+  board.userData.axes = ax; }
+const oled = new THREE.Group(); elec.add(oled);
+box(1.2,3.8,.1,M.oledPcb,0,0,0,oled); box(.95,3.0,.06,M.screen,0,.1,.08,oled);
+marker('oled', oled, .45, 1.2, .12);
+const battery = new THREE.Group(); elec.add(battery);
+box(2.0,2.8,.55,M.battery,0,0,0,battery); marker('battery', battery, .7, .9, .28);
+const boost = new THREE.Group(); elec.add(boost);
+box(1.1,.9,.1,M.purple,0,0,0,boost); box(.48,.48,.32,M.chip,-.15,0,.2,boost); box(.2,.3,.12,M.silver,.35,.1,.1,boost);
+const inGrip = (y,z) => { const p = toWorld2(V2(cAt(y), y)); return { p:V3(p.x, p.y, z), q:new THREE.Quaternion().setFromAxisAngle(V3(0,0,1), GRIP_ANG + tanAng(y)) }; };
+const qFlat = new THREE.Quaternion();
+const ELEC = [
+  { o:board,   a:inGrip(-6.95, .12), p1:V3(4.6,-1.4,1.6),  s1:1.8 },
+  { o:oled,    a:inGrip(-3.5, .74),  p1:V3(7.7,.9,1.2),    s1:1.3 },
+  { o:battery, a:inGrip(-3.4, -.55), p1:V3(7.8,-4.4,.6),   s1:1.15 },
+  { o:boost,   a:inGrip(-7.0, -.55), p1:V3(4.6,-6.6,1.0),  s1:1.6 },
+];
+marker('elec', paddle, 5.9, -2.6, 1);
+
+/* ---------- wireframe player (final step) ----------
+   Built from lathed parts so the wire reads as a clean quad mesh (rings + meridians).
+   Proportions about 7.5 heads tall (178 cm). Hidden-line removal via a depth pre-pass. */
+const LINE  = new THREE.LineBasicMaterial({ color:new THREE.Color(COLORS.tag), transparent:true, opacity:0 });
+const FILL  = new THREE.MeshBasicMaterial({ color:new THREE.Color(COLORS.tag), transparent:true, opacity:0, depthWrite:false, side:THREE.DoubleSide });
+const DEPTH = new THREE.MeshBasicMaterial({ colorWrite:false, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:2, polygonOffsetUnits:3 });
+const man = new THREE.Group(); man.position.set(70, -118, -10); man.rotation.y = -.45; scene.add(man);
+const joint = (parent, x,y,z, order) => { const g = new THREE.Group(); g.position.set(x,y,z); if (order) g.rotation.order = order; parent.add(g); return g; };
+// profile: [[radius, y], ...] from top to bottom; segs radial; sx/sz squash the cross-section
+function lathePart(profile, parent, { segs=16, sx=1, sz=1, x=0, y=0, z=0, rx=0, ry=0, rz=0 } = {}){
+  const pts = profile.map(([r,yy]) => V2(Math.max(r, .001), yy)).reverse();     // lathe wants bottom→top for outward normals
+  const geo = new THREE.LatheGeometry(pts, segs); geo.scale(sx, 1, sz);
+  const P = pts.length, pos = geo.attributes.position, li = [];
+  for (let i=0;i<=segs;i++) for (let j=0;j<P;j++){ const a = i*P + j;
+    if (j < P-1) li.push(a, a+1);                                   // meridians
+    if (i < segs && pts[j].x > .01) li.push(a, a+P); }              // rings
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', pos); lg.setIndex(li);
+  const g = new THREE.Group(); g.position.set(x,y,z); g.rotation.set(rx,ry,rz); parent.add(g);
+  const d = new THREE.Mesh(geo, DEPTH); d.renderOrder = -1; g.add(d);
+  const f = new THREE.Mesh(geo, FILL);  f.renderOrder = 1;  g.add(f);
+  const l = new THREE.LineSegments(lg, LINE); l.renderOrder = 2; g.add(l);
+  return g;
+}
+// tapered limb hanging down from its joint: radii sampled along the length, rounded ends
+function limbProfile(len, r){ const n = r.length - 1, out = [[0, r[0]*.55]];
+  r.forEach((rr,i) => out.push([rr, -len*i/n])); out.push([0, -len - r[n]*.55]); return out; }
+
+const proc = new THREE.Group(); man.add(proc);
+const pelvis = joint(proc, 0, 92, 0, 'YXZ');
+lathePart([[0,9],[12.5,7],[14.6,2],[14.8,-3],[13.2,-8],[8,-11.5],[0,-12]], pelvis, { segs:20, sz:.66 });
+const spine = joint(pelvis, 0, 6, 0, 'YXZ');
+lathePart([[11.6,0],[12.4,6],[13.6,14],[15.6,24],[17.2,32],[17.6,38],[16,44],[11,48.5],[5.2,50]], spine, { segs:22, sz:.6 });
+const neckJ = joint(spine, 0, 49, .4, 'YXZ');
+lathePart([[0,9],[4.6,8],[4.9,3],[5.6,0],[0,-.4]], neckJ, { segs:12, sz:.95 });
+const head = joint(neckJ, 0, 7, .8, 'YXZ');
+lathePart([[0,22.5],[4.8,22],[7.6,20],[8.9,17],[9.3,13],[9,9],[8,5.5],[6.3,2.6],[4,.6],[0,0]], head, { segs:18, sx:.86, sz:1.08, z:.6 });
+lathePart([[0,1.6],[1.1,1],[1.3,-.6],[0,-1.4]], head, { segs:8, sz:.5, x:0, y:11, z:9.2, rx:-.25 });   // nose
+lathePart([[0,2.6],[2,1.8],[2.2,-1.6],[0,-2.6]], head, { segs:8, sx:.4, x:8.2, y:11.5, z:.4 });          // ears
+lathePart([[0,2.6],[2,1.8],[2.2,-1.6],[0,-2.6]], head, { segs:8, sx:.4, x:-8.2, y:11.5, z:.4 });
+marker('man', man, 0, 115, 0);
+
+function hand(wr, side, curl){        // palm + four two-joint fingers + thumb; side -1 = right
+  lathePart(limbProfile(9.2, [3.5, 4.2, 4.45, 4.3, 3.9]), wr, { segs:12, sx:.42, y:-1.2 });
+  const fingers = [[ 2.7, 7.0, .92], [ .9, 7.8, 1], [-.9, 7.4, .97], [-2.6, 6.0, .85]];   // z offset, length, girth
+  const segsOut = [];
+  fingers.forEach(([fz, L, k]) => {
+    const f1 = joint(wr, 0, -10.6, fz); f1.rotation.z = -side * curl;
+    lathePart(limbProfile(L*.55, [1.0*k, .92*k, .85*k]), f1, { segs:8 });
+    const f2 = joint(f1, 0, -L*.55, 0); f2.rotation.z = -side * curl * 1.15;
+    lathePart(limbProfile(L*.45, [.82*k, .72*k, .6*k]), f2, { segs:8 });
+    segsOut.push(f1, f2); });
+  const th = joint(wr, side*-.6, -3.4, 3.6); th.rotation.set(-.75, 0, -side*.35);
+  lathePart(limbProfile(4.2, [1.35, 1.2, 1.05]), th, { segs:8 });
+  const th2 = joint(th, 0, -4.2, 0); th2.rotation.z = -side * curl * .8;
+  lathePart(limbProfile(3.4, [1.0, .9, .75]), th2, { segs:8 });
+  return segsOut;
+}
+function arm(side){
+  const sh = joint(spine, side*17.6, 42, -.4, 'YXZ');
+  lathePart([[0,4.6],[5.4,3],[6.2,0],[5.6,-3],[0,-4.2]], sh, { segs:14, sx:1.1 });                 // deltoid
+  lathePart(limbProfile(29, [5.2, 5.0, 4.6, 4.1, 3.7]), sh, { segs:14 });
+  const el = joint(sh, 0, -29, 0, 'YXZ');
+  lathePart(limbProfile(26, [3.8, 4.2, 3.7, 3.0, 2.5]), el, { segs:14, sz:.85 });
+  const wr = joint(el, 0, -26, 0, 'YXZ');
+  return { sh, el, wr };
+}
+function leg(side){
+  const hp = joint(pelvis, side*8.6, -4, 0, 'YXZ');
+  lathePart(limbProfile(43, [7.6, 7.9, 7.0, 5.9, 5.0]), hp, { segs:16, sz:.92 });
+  const kn = joint(hp, 0, -43, 0);
+  lathePart(limbProfile(42, [4.9, 5.3, 4.4, 3.3, 2.9]), kn, { segs:14, sz:.95 });
+  const an = joint(kn, 0, -42, 0);
+  // foot: a squashed lathe laid along +z, flat-ish sole, heel under the ankle
+  lathePart([[0,5],[3.4,4],[4.4,0],[4.6,-6],[4.8,-12],[4.4,-16.5],[3.2,-19.5],[0,-20.5]], an, { segs:14, sx:.98, sz:.55, y:-6.2, z:-3.4, rx:-Math.PI/2 });
+  lathePart(limbProfile(4, [3.1, 3.3]), an, { segs:10, y:1.5 });                              // ankle
+  return { hp, kn, an };
+}
+const AR = arm(-1), AL = arm(1), LR = leg(-1), LL = leg(1);
+hand(AR.wr, -1, 1.25); hand(AL.wr, 1, .45);
+// paddle seat in the right fist: blade face parallel to the palm, handle diagonal across it
+const mount = joint(AR.wr, 2.4, -8.2, .6);
+mount.quaternion.setFromAxisAngle(V3(1,0,0), -.8)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(V3(0,1,0), -Math.PI/2))
+  .multiply(new THREE.Quaternion().setFromAxisAngle(V3(0,0,1), Math.PI));
+const GC = toWorld2(V2(cAt(-5.2), -5.2));
+const socket = joint(mount, -GC.x, -GC.y, 0);
+
+const floor = new THREE.Group(); floor.position.set(70, -118, -10); scene.add(floor);
+const grid = new THREE.GridHelper(220, 22, new THREE.Color(COLORS.tag), new THREE.Color(COLORS.tag)); grid.material.transparent = true; grid.material.opacity = 0; floor.add(grid);
+
+/* forehand loop: ready → backswing → contact → follow-through → recover.  Keys are joint angles (rad). */
+const KEYS = [
+  { t:0.00, pr:-.05, sx:.20, sy:.00, rx:-.42, ry:-.15, rz:-.30, re:-1.35, rw:.10, rwz:.10, lx:-.55, lz:.28, le:-1.45, rh:-.36, rk:.64, lh:-.36, lk:.64 },
+  { t:0.85, pr:-.60, sx:.24, sy:-.38, rx:-.10, ry:-.75, rz:-.88, re:-.85, rw:.30, rwz:.35, lx:-.95, lz:.42, le:-1.55, rh:-.50, rk:.82, lh:-.26, lk:.46 },
+  { t:1.18, pr:.10, sx:.18, sy:.12, rx:-.85, ry:-.15, rz:-.62, re:-1.05, rw:-.05, rwz:.05, lx:-.70, lz:.36, le:-1.40, rh:-.40, rk:.66, lh:-.36, lk:.62 },
+  { t:1.48, pr:.55, sx:.14, sy:.42, rx:-1.65, ry:.30, rz:-.28, re:-1.80, rw:-.35, rwz:-.15, lx:-.40, lz:.24, le:-1.15, rh:-.26, rk:.46, lh:-.48, lk:.78 },
+  { t:2.05, pr:.40, sx:.16, sy:.32, rx:-1.45, ry:.15, rz:-.30, re:-1.70, rw:-.25, rwz:-.10, lx:-.45, lz:.26, le:-1.25, rh:-.30, rk:.52, lh:-.42, lk:.70 },
+  { t:2.80, pr:-.05, sx:.20, sy:.00, rx:-.42, ry:-.15, rz:-.30, re:-1.35, rw:.10, rwz:.10, lx:-.55, lz:.28, le:-1.45, rh:-.36, rk:.64, lh:-.36, lk:.64 },
+];
+const CYCLE = KEYS[KEYS.length-1].t, Pz = {};
+const legY = (h,k) => 43*Math.cos(h) + 42*Math.cos(h+k) + 10.2;
+function pose(time){
+  const tt = ((time % CYCLE) + CYCLE) % CYCLE;
+  let i = 0; while (i < KEYS.length-2 && tt > KEYS[i+1].t) i++;
+  const A = KEYS[i], B = KEYS[i+1], u = (tt - A.t)/(B.t - A.t), e = u*u*(3-2*u);
+  for (const k in A) Pz[k] = lerp(A[k], B[k], e);
+  const ready = 1 - ss(0, .5, Math.min(tt, CYCLE - tt)) ;              // little split-step bounce around the ready pose
+  const bounce = Math.sin(time * 9) * .025 * ready;
+  pelvis.rotation.set(Pz.sx*.35, Pz.pr, 0);
+  pelvis.position.y = (legY(Pz.rh + bounce, Pz.rk + bounce*2) + legY(Pz.lh + bounce, Pz.lk + bounce*2)) / 2;
+  spine.rotation.set(Pz.sx*.65, Pz.sy, -Pz.sy*.12);
+  neckJ.rotation.set(-Pz.sx*.6, -(Pz.pr + Pz.sy)*.45, 0); head.rotation.set(-.12, -(Pz.pr + Pz.sy)*.4, 0);   // eyes stay on the ball
+  const yawBack = -(Pz.pr);                                       // keep the feet planted while the hips turn
+  LR.hp.rotation.set(Pz.rh + bounce, yawBack - .18, -.13); LR.kn.rotation.x = Pz.rk + bounce*2; LR.an.rotation.x = -(Pz.rh + Pz.rk + bounce*3) - Pz.sx*.35;
+  LL.hp.rotation.set(Pz.lh + bounce, yawBack + .22, .15);  LL.kn.rotation.x = Pz.lk + bounce*2; LL.an.rotation.x = -(Pz.lh + Pz.lk + bounce*3) - Pz.sx*.35;
+  AR.sh.rotation.set(Pz.rx, Pz.ry, Pz.rz); AR.el.rotation.x = Pz.re; AR.wr.rotation.set(Pz.rw, 0, Pz.rwz);
+  AL.sh.rotation.set(Pz.lx, 0, Pz.lz);     AL.el.rotation.x = Pz.le; AL.wr.rotation.set(.15, 0, -.1);
+}
+pose(0);
+
+/* ---------- callout DOM ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const callouts = [];
+Object.entries(CALLOUTS).forEach(([step, list]) => list.forEach(c => {
+  const el = document.createElement('div'); el.className = 'ps-label';
+  el.innerHTML = `<div class="ps-label-t"></div><div class="ps-label-b"></div>`;
+  el.children[0].textContent = c.t; el.children[1].textContent = c.b || ''; labelsEl.appendChild(el);
+  const col = COLORS[c.c] || c.c;
+  const path = document.createElementNS(NS,'path'); path.setAttribute('fill','none'); path.setAttribute('stroke',col); path.setAttribute('stroke-width','2.2');
+  path.setAttribute('pathLength','1'); path.setAttribute('stroke-dasharray','1 1'); svg.appendChild(path);
+  const dot = document.createElementNS(NS,'circle'); dot.setAttribute('r','4.5'); dot.setAttribute('fill',col); svg.appendChild(dot);
+  const ring = document.createElementNS(NS,'circle'); ring.setAttribute('r','10'); ring.setAttribute('fill','none'); ring.setAttribute('stroke',col); ring.setAttribute('stroke-width','1.2'); svg.appendChild(ring);
+  callouts.push({ step:+step, ...c, el, path, dot, ring });
+}));
+
+/* ---------- layout / input ---------- */
+let W = 1, H = 1, mobile = false;
+function resize(){
+  W = root.clientWidth; H = window.innerHeight; mobile = W < 760;
+  renderer.setSize(W, H, false); camera.aspect = W/H; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  callouts.forEach(c => { c.el.style.width = (mobile ? W*.38 : Math.min(300, W*.25)) + 'px'; });
+}
+window.addEventListener('resize', resize); resize();
+let P = 0;
+function readScroll(){ const r = root.getBoundingClientRect(); const stepH = steps[0].offsetHeight || H*1.3; P = clamp(-r.top / stepH, 0, N-1); }
+window.addEventListener('scroll', readScroll, { passive:true }); readScroll();
+const mouse = { x:0, y:0, sx:0, sy:0 };
+window.addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; }, { passive:true });
+let running = true;
+new IntersectionObserver(es => { running = es[0].isIntersecting; if (running) requestAnimationFrame(frame); }).observe(root);
+window.__paddleStory = { THREE, scene, paddle };
+
+const hudN = $('.ps-hud-n'), hudT = $('.ps-hud-t'), hudB = $('.ps-hud-bar b'), hint = $('.ps-hint');
+let spin = 0, last = performance.now(), lastStep = -1;
+const tmp = V3(0,0,0), tA = V3(0,0,0), tB = V3(0,0,0), fwd = V3(0,0,0), right = V3(0,0,0);
+const soloP = V3(0,0,0), soloQ = new THREE.Quaternion(), hP = V3(0,0,0), hQ = new THREE.Quaternion(), hS = V3(0,0,0), eul = new THREE.Euler();
+
+function frame(now){
+  if (!running) return;
+  const dt = Math.min(.05, (now - last)/1000); last = now; const t = now/1000;
+  mouse.sx += (mouse.x - mouse.sx) * Math.min(1, dt*3); mouse.sy += (mouse.y - mouse.sy) * Math.min(1, dt*3);
+
+  const hero = 1 - ss(.25, 1.0, P);
+  const D    = ss(1.4, 2.0, P) * (1 - ss(7.3, 7.9, P));
+  const PLY  = ss(2.4, 3.0, P) * (1 - ss(3.5, 4.0, P));
+  const F    = ss(3.35, 3.95, P) * (1 - ss(7.3, 7.9, P));
+  const G    = ss(3.6, 4.0, P) * (1 - ss(4.5, 4.9, P));
+  const CAPW = ss(4.55, 5.05, P) * (1 - ss(7.3, 7.9, P));
+  const S    = ss(5.4, 6.0, P) * (1 - ss(7.3, 7.9, P));
+  const E    = ss(6.4, 7.0, P) * (1 - ss(7.3, 7.9, P));
+  const HOLD = ss(7.45, 8.0, P);          // paddle travels into the player's hand
+  const MANW = ss(7.25, 7.9, P);          // player fades in
+
+  /* paddle: free spin in the hero, then settle */
+  if (!reduceMotion) spin += dt * .55 * hero;
+  const tgt = Math.round(spin / (2*Math.PI)) * 2*Math.PI;
+  spin += (tgt - spin) * Math.min(1, dt * 3) * (1 - hero);
+  soloP.set(0, -4 + (reduceMotion ? 0 : .25 * hero * Math.sin(t*1.1)), 0);
+  soloQ.setFromEuler(eul.set(0, spin, 0));
+
+  /* player */
+  man.visible = floor.visible = MANW > .002;
+  LINE.opacity = .62 * MANW; FILL.opacity = .045 * MANW; grid.material.opacity = .22 * MANW;
+  if (man.visible){
+    pose(reduceMotion ? 1.18 : t);
+    man.updateMatrixWorld(true);
+    socket.matrixWorld.decompose(hP, hQ, hS);
+  }
+  paddle.position.lerpVectors(soloP, hP, HOLD);
+  paddle.quaternion.slerpQuaternions(soloQ, hQ, HOLD);
+
+  blade.position.y = F * 40; blade.visible = F < .995;
+  plies.forEach((m,i) => m.position.z = m.userData.z0 + (i-2) * .8 * PLY);
+  [FH, BH].forEach(R => {
+    R.sponge.position.z = R.sponge.userData.z0 + R.sgn * (3.0*D + 1.4*PLY);
+    R.pivot.position.z  = R.pivot.userData.z0  + R.sgn * (5.0*D + 1.4*PLY);
+    R.pivot.rotation.x  = -R.sgn * .38 * D;
+  });
+
+  halfF.position.z = 2.9*S; halfB.position.z = -2.9*S;
+  halfF.position.x = halfB.position.x = capPivot.position.x = collar.position.x = -40*E;
+  capPivot.position.x += BOT.x;
+  cap.position.y = -2.1*CAPW; cap.rotation.y = -CAPW * Math.PI * 3;      // unscrews: 1.5 turns
+  ghost.material.opacity = G; ghost.visible = G > .01;
+  ELEC.forEach(e => { e.o.position.lerpVectors(e.a.p, e.p1, E); e.o.scale.setScalar(lerp(1, e.s1, E)); e.o.quaternion.slerpQuaternions(e.a.q, qFlat, E); });
+  board.userData.axes.visible = E > .05; board.userData.axes.scale.setScalar(Math.max(.001, E));
+  M.imu.emissiveIntensity = E * (.6 + .4*Math.sin(t*4));
+  M.screen.emissiveIntensity = 1.3 * (.85 + .15*Math.sin(t*2.2));
+
+  /* camera */
+  const i0 = Math.floor(P), i1 = Math.min(N-1, i0+1), f = ss(.4, 1, P - i0);
+  const a = CAM[i0], b = CAM[i1];
+  scene.updateMatrixWorld(true);
+  markers[a.tg].getWorldPosition(tA); markers[b.tg].getWorldPosition(tB);
+  tmp.lerpVectors(tA, tB, f);
+  const d = Math.exp(lerp(Math.log(a.d), Math.log(b.d), f)) * (mobile ? 1.75 : 1), az = lerp(a.az, b.az, f)*DEG, el = lerp(a.el, b.el, f)*DEG;
+  const azM = az + mouse.sx * .06, elM = el - mouse.sy * .04;
+  camera.position.set(tmp.x + d*Math.cos(elM)*Math.sin(azM), tmp.y + d*Math.sin(elM), tmp.z + d*Math.cos(elM)*Math.cos(azM));
+  camera.lookAt(tmp);
+  const sx = mobile ? -.2 : lerp(a.sx, b.sx, f);
+  camera.setViewOffset(W, H, -W*sx, mobile ? H*.17 : 0, W, H);
+  camera.near = Math.max(.1, d*.2); camera.far = d*6;   // keeps depth precision when the camera pulls back
+  camera.updateProjectionMatrix();
+
+  /* dynamic lights: key orbits slowly + follows the pointer; cool rim behind; warm kicker drifts */
+  const la = lerp(LIGHT[i0].a, LIGHT[i1].a, f)*DEG + (reduceMotion ? 0 : Math.sin(t*.35)*.35) + mouse.sx*.8 + az;
+  const lh = lerp(LIGHT[i0].h, LIGHT[i1].h, f) - mouse.sy*10;
+  lightTarget.position.copy(tmp);
+  key.position.set(tmp.x + Math.sin(la)*d*.75, tmp.y + lh, tmp.z + Math.cos(la)*d*.75);
+  camera.getWorldDirection(fwd); right.crossVectors(fwd, camera.up).normalize();
+  rim.position.copy(tmp).addScaledVector(fwd, 30).addScaledVector(right, -14).add(V3(0,12,0));
+  kick.position.copy(tmp).addScaledVector(right, Math.cos(t*.5)*d*.4).add(V3(0, Math.sin(t*.7)*d*.1, 0)).addScaledVector(fwd, -d*.2);
+  kick.intensity = reduceMotion ? 0 : 1.4 * (.6 + .4*Math.sin(t*.9));
+  const kp = key.position.clone().project(camera);
+  root.style.setProperty('--lx', ((kp.x+1)/2*100).toFixed(1)+'%'); root.style.setProperty('--ly', ((1-kp.y)/2*100).toFixed(1)+'%');
+
+  renderer.render(scene, camera);
+
+  /* callouts */
+  const lx = mobile ? W*.6 : W*.71;
+  const groups = {};
+  callouts.forEach(c => {
+    const vis = ss(c.step - .5, c.step - .08, P) * (1 - ss(c.step + .38, c.step + .7, P));
+    c.vis = vis;
+    if (vis < .002) { c.el.style.opacity = 0; c.path.style.opacity = 0; c.dot.style.opacity = 0; c.ring.style.opacity = 0; return; }
+    markers[c.a].getWorldPosition(tmp); tmp.project(camera);
+    c.ax = (tmp.x + 1)/2*W; c.ay = (1 - tmp.y)/2*H;
+    (groups[c.step] ||= []).push(c);
+  });
+  Object.values(groups).forEach(list => {
+    list.sort((p,q) => p.ay - q.ay);
+    const y0 = mobile ? H*.14 : H*.18, y1 = mobile ? H*.48 : H*.8;
+    list.forEach((c, k) => {
+      const ly = list.length === 1 ? clamp(c.ay - 30, y0, y1) : lerp(y0, y1, k/(list.length-1));
+      const vis = c.vis;
+      c.el.style.opacity = vis; c.el.style.transform = `translate(${lx + (1-vis)*14}px, ${ly - 12}px)`;
+      const Lx = lx - 14, Ly = ly;
+      let Ex = c.ax + Math.abs(Ly - c.ay)*.75; Ex = Math.min(Ex, Lx - 40); if (Ex < c.ax) Ex = c.ax;
+      c.path.setAttribute('d', `M${c.ax.toFixed(1)},${c.ay.toFixed(1)} L${Ex.toFixed(1)},${Ly.toFixed(1)} L${Lx.toFixed(1)},${Ly.toFixed(1)}`);
+      c.path.style.opacity = 1; c.path.setAttribute('stroke-dashoffset', (1 - vis).toFixed(3));
+      c.dot.setAttribute('cx', c.ax); c.dot.setAttribute('cy', c.ay); c.dot.style.opacity = vis;
+      c.ring.setAttribute('cx', c.ax); c.ring.setAttribute('cy', c.ay); c.ring.style.opacity = vis * (.5 + .5*Math.sin(t*3));
+    });
+  });
+
+  const sNow = Math.round(P);
+  if (sNow !== lastStep){ lastStep = sNow; hudN.textContent = String(sNow+1).padStart(2,'0') + ' / ' + String(N).padStart(2,'0'); hudT.textContent = steps[sNow].dataset.title || ''; }
+  hudB.style.width = (P/(N-1)*100) + '%';
+  hint.style.opacity = 1 - ss(.1, .5, P);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
